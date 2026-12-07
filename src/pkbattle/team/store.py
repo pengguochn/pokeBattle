@@ -38,6 +38,8 @@ def team_path(team_id, cfg=None):
 def load_team(team_id, cfg=None):
     path = team_path(team_id, cfg)
     if not os.path.exists(path):
+        path = _find_team_file(team_id, cfg) or path     # 文件名与 JSON id 不一致时兜底
+    if not os.path.exists(path):
         return None
     with open(path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
@@ -63,17 +65,42 @@ def save_team(team, cfg=None, make_current=False):
 
 
 def delete_team(team_id, cfg=None):
+    """删除 `<id>.json`；文件名与内部 id 不一致时按 JSON id 兜底匹配。"""
     path = team_path(team_id, cfg)
-    if os.path.exists(path):
-        os.remove(path)
-        if current_team_id(cfg) == team_id:
-            set_current("", cfg)
-        return True
-    return False
+    if not os.path.exists(path):
+        # 兜底：复制/改名过的队伍文件里 JSON id 可能还是旧值，按内容匹配一次，
+        # 否则删除会静默失败（列表刷新后那条还在）。
+        path = _find_team_file(team_id, cfg) or path
+    if not os.path.exists(path):
+        return False
+    os.remove(path)
+    file_id = os.path.splitext(os.path.basename(path))[0]
+    if current_team_id(cfg) in (team_id, file_id):
+        set_current("", cfg)
+    return True
+
+
+def _find_team_file(team_id, cfg=None):
+    """在队伍目录里按文件内 JSON id 找文件（找不到返回 None）。"""
+    if not team_id:
+        return None
+    for path in glob.glob(os.path.join(teams_dir(cfg), "*.json")):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except Exception:
+            continue
+        if (data.get("id") or "") == team_id:
+            return path
+    return None
 
 
 def list_teams(cfg=None):
-    """按修改时间倒序列出队伍（不含 opponent）。"""
+    """按修改时间倒序列出队伍（不含 opponent）。
+
+    id 一律取**文件名**（队伍文件就是事实来源）：JSON 里的 id 可能是复制/
+    改名/导入前的旧值，用它去删文件会打到不存在的路径（删除按钮"无效"）。
+    """
     out = []
     for path in glob.glob(os.path.join(teams_dir(cfg), "*.json")):
         try:
@@ -81,10 +108,12 @@ def list_teams(cfg=None):
                 data = json.load(fh)
         except Exception:
             continue
-        team = Team.from_dict(data, default_id=os.path.splitext(os.path.basename(path))[0])
+        file_id = os.path.splitext(os.path.basename(path))[0]
+        team = Team.from_dict(data, default_id=file_id)
+        team.id = file_id            # 编辑保存写回同一个文件
         out.append({
-            "id": team.id,
-            "slot_name": team.slot_name or team.id,
+            "id": file_id,
+            "slot_name": team.slot_name or file_id,
             "source": team.source,
             "count": len(team.roster),
             "updated_at": team.updated_at,
@@ -108,7 +137,7 @@ def current_team(cfg=None):
 def set_current(team_id, cfg=None):
     """写回 config/teams.json 的 current_team_id（ConfigManager 会热加载）。"""
     from ..config import CONFIG_DIR
-    path = os.path.join(CONFIG_DIR, "teams.json")
+    path = os.path.join(getattr(cfg, "dir", None) or CONFIG_DIR, "teams.json")
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)

@@ -192,9 +192,13 @@ class TeamManager(QDialog):
                                    "确定删除「%s」？" % item["slot_name"])
         if ret != QMessageBox.Yes:
             return
-        store.delete_team(item["id"], self.cfg)
+        ok = store.delete_team(item["id"], self.cfg)
         self.cfg.reload(force=True)
         self._after_change()
+        if not ok:
+            QMessageBox.warning(
+                self, "删除失败",
+                "没找到队伍文件：%s\n（列表已刷新，请确认后重试）" % item["id"])
 
     def _edit(self):
         item = self._selected()

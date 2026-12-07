@@ -16,6 +16,34 @@ _EVOFORM_TYPES = {"mega", "mega-nium", "mega-x", "mega-y", "mega-z", "mega z",
                   "blade-forme", "hero"}
 
 
+def _sprite_exists(folder, name):
+    return bool(name) and os.path.exists(
+        assets.resource_path("sprites", folder, name))
+
+
+def _form_sprite_key(evo_poke, shiny=False):
+    """形态（Mega 等）立绘的 sprite_key；shiny=True 时优先闪光版。
+
+    闪光图命名规律：名单里的 `sprite_shiny`（多数为「原名 + ' shiny.png'」），
+    文件在 champions_shiny，个别仍留在 champions；都没有就回退普通立绘，
+    保证切形态时不会出现空白卡。
+    """
+    normal = evo_poke.get("sprite") or ""
+    if shiny:
+        cand = [evo_poke.get("sprite_shiny") or ""]
+        if normal:
+            cand.append(os.path.splitext(normal)[0] + " shiny.png")
+        for name in cand:
+            if _sprite_exists("champions_shiny", name):
+                return "sprites/champions_shiny/%s" % name
+        for name in cand:
+            if _sprite_exists("champions", name):
+                return "sprites/champions/%s" % name
+    if normal:
+        return "sprites/champions/%s" % normal
+    return None
+
+
 def calc_stat(base_stat, ev=0, nature=1.0):
     """单项能力值：int((基础值 + 20 + EV) × 性格修正)。
 
@@ -328,7 +356,8 @@ class PokemonBuilder:
                     out.append(poke)
         return out
 
-    def build_evo_form(self, evo_poke, base_pokemon, is_opponent=False):
+    def build_evo_form(self, evo_poke, base_pokemon, is_opponent=False,
+                       shiny=False):
         slug = evo_poke.get("slug", "")
         lookup = "meganium-mega" if slug == "meganium-mega-nium" else slug
         db = self.db.get_pokemon(lookup) or {}
@@ -349,7 +378,6 @@ class PokemonBuilder:
         else:
             stats = self.calc_opponent_stats_range(base_stats)
 
-        sprite_file = evo_poke.get("sprite")
         return EvoForm(
             slug_name=slug,
             form_name=evo_poke.get("form", ""),
@@ -358,7 +386,7 @@ class PokemonBuilder:
             ability=[self.build_ability(ability_name)] if ability_name else None,
             types=types,
             type_effectiveness=self.cal_effectiveness(types),
-            sprite=("sprites/champions/%s" % sprite_file) if sprite_file else None,
+            sprite=_form_sprite_key(evo_poke, shiny),
         )
 
     def build_pokemon(self, detect_data, moves_data=None, stats_data=None,
@@ -454,8 +482,12 @@ class PokemonBuilder:
             type_effectiveness=type_eff, sprite=sprite,
         )
 
+        # 闪光形态：识别侧已判出 is_shiny，切 Mega 等形态时立绘也要跟着换闪光版
+        is_shiny = bool(detect_data.get("is_shiny")) \
+            or "champions_shiny" in str(sprite or "")
         for evo_poke in self.find_evo_forms(pokemon_name):
-            evo = self.build_evo_form(evo_poke, pokemon, is_opponent=is_opponent)
+            evo = self.build_evo_form(evo_poke, pokemon, is_opponent=is_opponent,
+                                      shiny=is_shiny)
             if evo:
                 pokemon.evoforms.append(evo)
         return pokemon
