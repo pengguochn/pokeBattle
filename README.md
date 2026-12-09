@@ -211,13 +211,15 @@ COMMAND 消失后 500ms 内        → 仍算准备（兜三个菜单切换之�
 
 ```
 对局开始 armed=True
-  → 第一次 COMMAND 命中（延迟 300ms 提交） → 第 1 回合，armed=False
-  → 同回合招式/换人子菜单再命中            → 不加
+  → 开局第一次 COMMAND 命中               → 跳过（不写回合行，保持武装）
+  → 同一回合真正的指令菜单（招式选择）     → 第 1 回合，armed=False
+  → 同回合/换人子菜单再命中                 → 不加
   → 无 COMMAND 持续 ≥0.8s                  → armed=True
   → 下一次 COMMAND 命中                    → 第 2 回合
   → 我方换人/倒下后的 COMMAND（special）  → 不计，且解除武装
 ```
 
+- `skip_first=true`：对局开始会先默认弹一次菜单，跳过它，避免“第1/第2 其实是同一回合”
 - `commit_delay_ms=300`：给「要回到…」日志 OCR 留时间；期间识别到特殊菜单就取消
 - **兜底：不允许连续出现回合行**（`turn.block_consecutive=true`）——上一条写进 txt 的
   已经是 `第N回合` 时，下一次 COMMAND 命中只解除武装、不计数；必须先有战斗文本/特性/血量落盘
@@ -316,6 +318,7 @@ logs/battle_20261021_143022_double.txt
 | `switch_back.timeout_s` | 60.0 | 特殊状态绝对超时 |
 | `turn.enabled` | `true` | 回合识别开关（依赖 `phase.enabled`） |
 | `turn.trigger` | `command` | `command` = COMMAND 命中；`button` = 旧的招式说明按钮 |
+| `turn.skip_first` | `true` | 跳过开局默认的第一个 COMMAND 菜单，不写回合行 |
 | `turn.commit_delay_ms` | 300 | COMMAND 命中后延迟提交（留给换人日志识别） |
 | `turn.block_consecutive` | `true` | 兜底：上一条日志是回合行时不允许再计新回合 |
 | `turn.arm_after_s` | 0.8 | 无 COMMAND 持续多久后允许计下一回合 |

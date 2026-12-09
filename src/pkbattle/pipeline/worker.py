@@ -380,8 +380,11 @@ class AnalysisWorker(threading.Thread):
             if turn_cfg.get("block_consecutive", True):
                 allow = (self.turn <= 0) or (not self._last_line_is_turn)
             n = self._turn_cmd.update(self.menu_open, special, turn_cfg,
-                                      poll_ms, allow=allow)
-            if n == 0:
+                                      poll_ms, allow=allow,
+                                      skip_first=turn_cfg.get("skip_first", True))
+            if n == -1:
+                self.emit("probe", "已跳过开局默认回合")
+            elif n == 0:
                 self.emit("probe", "回合已跳过: 上一条日志就是回合行")
             elif n is not None:
                 self._write_turn(n, self._phase_det.command_score)

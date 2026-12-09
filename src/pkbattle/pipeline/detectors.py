@@ -463,6 +463,9 @@ class CommandTurnDetector:
 
     与 phase 共用同一次 COMMAND 匹配结果, 不额外做模板匹配。
     特殊换人菜单(special=True)不计, 并解除武装; 之后的动画会重新武装。
+
+    开局第一次 COMMAND 菜单会被 skip_first 跳过（对局开始默认先弹一次菜单），
+    同一回合真正的指令菜单（通常是招式选择）才计为第 1 回合。
     """
 
     def __init__(self):
@@ -474,9 +477,12 @@ class CommandTurnDetector:
         self.hit_ms = 0.0
         self.absent_ms = 0.0
         self.pending_ms = 0.0
+        self._skip_first = True     # 开局第一个菜单不算回合（父进程会消耗一次）
+        self._skip_hold = False     # 已跳过, 等这个菜单真正消失后再允许计数
 
-    def update(self, hit, special=False, cfg=None, poll_ms=200, allow=True):
-        """返回新的回合数(命中时) / None / 0(命中但被兜底拦下)。"""
+    def update(self, hit, special=False, cfg=None, poll_ms=200,
+               allow=True, skip_first=False):
+        """返回新的回合数 / None / -1(跳过开局默认回合) / 0(连续兜底拦下)。"""
         cfg = cfg or {}
         if hit:
             self.hit_ms += poll_ms
@@ -485,6 +491,13 @@ class CommandTurnDetector:
             self.hit_ms = 0.0
             self.absent_ms += poll_ms
             self.pending_ms = 0.0
+
+        if self._skip_hold:
+            # 刚跳过的那个菜单还开着: 整个菜单都不计数
+            self.pending_ms = 0.0
+            if not hit:
+                self._skip_hold = False
+            return None
 
         if special:
             # 换人技能后的菜单: 明确不计回合; 解除武装, 等后面的动画重新武装
@@ -498,8 +511,14 @@ class CommandTurnDetector:
         if self.armed and hit:
             self.pending_ms += poll_ms
             if self.pending_ms >= float(cfg.get("commit_delay_ms", 300)):
-                self.armed = False
                 self.pending_ms = 0.0
+                if skip_first and self._skip_first:
+                    # 开局默认生成的那一个回合: 跳过, 但保持武装,
+                    # 让同一回合真正的指令菜单（通常是招式选择）计为第 1 回合
+                    self._skip_first = False
+                    self._skip_hold = True
+                    return -1
+                self.armed = False
                 if not allow:
                     # 兜底: 上一条日志就是「第N回合」, 不允许连续出现
                     return 0
